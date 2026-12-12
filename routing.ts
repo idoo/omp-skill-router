@@ -1,5 +1,5 @@
 import { projectCatalog } from './catalog.ts';
-import { meaningful, suggestions } from './followup.ts';
+import { suggestions } from './followup.ts';
 import { fileSignals, projectSignals } from './project.ts';
 import type { Skill } from './rank.ts';
 
@@ -55,15 +55,13 @@ export class Routing {
     }
     this.cwd = cwd;
     const query = text.slice(0, 4096);
-    const relevant = meaningful(query);
-    if (relevant) this.focus = query;
     const rebuild = !this.base || (this.pending?.leaf === leaf && this.pending.rebuild && leaf !== null);
     if (!this.base) {
       // Preserve room for current work even in small, heavily pinned catalogs.
       const carry = this.recent.slice(0, Math.max(0, this.limit - this.pins.length - 1));
       this.base = {
         project: [projectSignals(cwd), ...this.files].join(' '),
-        query: this.focus,
+        query: '',
         pins: [...this.pins, ...carry],
         window,
       };
@@ -71,7 +69,15 @@ export class Routing {
       this.recent = [];
     }
     const base = this.base;
-    const result = projectCatalog(prompt, skills, base.project, base.query, this.limit, base.pins, base.window);
+    // Test topic changes against the host's eligible catalog, not a list of
+    // phrases. A weak reply keeps the task even on the first turn after compact.
+    let matches: string[] = [];
+    const result = projectCatalog(prompt, skills, base.project, visible => {
+      matches = suggestions(visible, query);
+      if (!this.focus || matches.length) this.focus = query;
+      if (rebuild) base.query = this.focus;
+      return base.query;
+    }, this.limit, base.pins, base.window);
     this.names = result.names;
     this.eligible = result.visible;
 
@@ -83,8 +89,8 @@ export class Routing {
     }
     const room = 12 - this.announced.size;
     let hints: string[] = [];
-    if (!rebuild && relevant && room > 0) {
-      hints = suggestions(result.visible, query)
+    if (!rebuild && room > 0) {
+      hints = matches
         .filter(name => !result.names.includes(name) && !this.announced.has(name) && !this.recent.includes(name))
         .slice(0, Math.min(3, room));
     }

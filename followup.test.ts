@@ -1,20 +1,27 @@
 import { expect, test } from "bun:test";
-import { meaningful, suggestions } from "./followup.ts";
+import { suggestions } from "./followup.ts";
 
-test("continuations keep the previous task even when the catalog echoes the chatter", () => {
+test("replies without topic evidence do not suggest skills in any language", () => {
   const skills = [
-    { name: "continue", description: "go on and fix it" },
-    { name: "check-project", description: "давай проверь ещё раз" },
-    { name: "build-app", description: "review code and run tests" },
+    { name: "database-recovery", description: "Continue a recovery after a failed migration" },
+    { name: "swiftui-layout", description: "Reconcile a SwiftUI view hierarchy" },
+    { name: "image-resize", description: "Resize project thumbnails" },
+    { name: "go-modules", description: "Go modules on disk" },
   ];
   for (const query of [
     "", "...", "дальше", "давай", "ещё", "продолжи", "ок", "почини", "сделай", "Проверь ещё!",
     "Давай, продолжай", "проверь проект ещё раз", "OK", "yes", "continue", "go on", "fix it",
-    "please review the code and run tests", "build a new app",
+    "please review the code and run tests", "build a new app", "fortsätt", "weiter", "続けて", "sigue",
   ]) {
-    expect(meaningful(query)).toBe(false);
     expect(suggestions(skills, query)).toEqual([]);
   }
+});
+
+test("short identifiers in a request remain distinct from short connective words", () => {
+  const skills = [{ name: "go-modules", description: "Go modules on disk" }];
+  expect(suggestions(skills, "go on")).toEqual([]);
+  expect(suggestions(skills, "Build with Go")).toEqual(["go-modules"]);
+  expect(suggestions(skills, "go-modules")).toEqual(["go-modules"]);
 });
 
 test("a topic switch needs no project hint, and a single title clue must be distinctive", () => {
@@ -24,9 +31,7 @@ test("a topic switch needs no project hint, and a single title clue must be dist
     { name: "docker-images", description: "Containers" },
     { name: "container-registry", description: "Docker Compose registry" },
   ];
-  expect(meaningful("проверь SwiftUI")).toBe(true);
   expect(suggestions(skills, "проверь SwiftUI")).toEqual(["swiftui-layout"]);
-  expect(meaningful("Now use Docker Compose")).toBe(true);
   expect(suggestions(skills, "Now use Docker Compose")).toEqual(["docker-compose", "container-registry"]);
   expect(suggestions(skills, "docker docker DOCKER")).toEqual([]);
   expect(suggestions(skills, "composers")).toEqual([]);
@@ -51,7 +56,6 @@ test("exact references respect namespaces and never expose hidden skills or fall
     { name: "check", description: "" },
     { name: "check-project", description: "" },
   ];
-  expect(meaningful("skill://check")).toBe(true);
   expect(suggestions(skills, "skill://check")).toEqual(["check"]);
   expect(suggestions(skills, "Use `check-project`")).toEqual(["check-project"]);
   expect(suggestions(skills, "OPS:RESTORE")).toEqual(["ops:restore"]);

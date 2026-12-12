@@ -14,7 +14,7 @@ function readRows(body: string, available: Map<string, Skill>) {
 // Only narrow the rows omp actually included. In particular, never synthesize
 // entries from a manual skill, another extension's exclusions or a disabled list.
 export function projectCatalog(prompt: string[], skills: readonly Skill[], project: string,
-  query: string, limit: number, pins: readonly string[], contextWindow?: number) {
+  query: string | ((visible: readonly Skill[]) => string), limit: number, pins: readonly string[], contextWindow?: number) {
   const visible: Skill[] = [];
   const rows = new Map<string, string>();
   const blocks: { part: number; start: number; end: number; names: string[] }[] = [];
@@ -40,11 +40,12 @@ export function projectCatalog(prompt: string[], skills: readonly Skill[], proje
     }
   }
 
+  const task = typeof query === 'string' ? query : query(visible);
   let budget = contextWindow === undefined ? 14_000 : Math.max(1500, Math.min(14_000, Math.floor(contextWindow * 0.1)));
   const small = visible.length <= limit;
   if (!small || length > budget) {
     // shortlist ranks pins first. Look past oversized matches to fill their slots.
-    const order = shortlist(visible, project, query, visible.length, pins);
+    const order = shortlist(visible, project, task, visible.length, pins);
     const keep = new Set<string>();
     function fit(name: string) {
       const cost = rows.get(name)!.length;

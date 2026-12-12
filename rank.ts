@@ -6,20 +6,34 @@ export interface Skill {
   filePath?: string;
 }
 
-const noise = new Set((
-  "a an and are as at be by can do for from help how in is it me my of on or please skill skills the this to use when with " +
-  "для или как мне найти нужен по пожалуйста покажи про скилл скиллы что это"
-).split(" "));
+const boundaries = new Intl.Segmenter("und", { granularity: "word" });
+
+function* tokens(text: string) {
+  for (const token of text.normalize("NFKC").match(/[\p{L}\p{N}][\p{L}\p{M}\p{N}]*(?:\+\+|#)?/gu) ?? []) {
+    if (!/\p{L}/u.test(token)) continue;
+    // Let Unicode word boundaries separate adjacent prose and identifiers in
+    // scripts without spaces. Keep punctuation on short identifiers intact.
+    if (/\p{Lo}/u.test(token)) {
+      for (const { segment, index, isWordLike } of boundaries.segment(token)) {
+        if (!isWordLike || !/\p{L}/u.test(segment)) continue;
+        const end = index + segment.length;
+        yield token[end] === "+" || token[end] === "#" ? token.slice(index) : segment;
+      }
+    } else if (token.length > 1) yield token;
+  }
+}
 
 export function words(text: string): Set<string> {
   const terms = new Set<string>();
-  for (let word of text.normalize("NFKC").toLowerCase().replaceAll("ё", "е").match(/[\p{L}\p{N}]+(?:\+\+|#)?/gu) ?? []) {
-    if (word.length < 2 || noise.has(word) || /^\d+$/.test(word)) continue;
-    // Keep word boundaries (go != google), but allow common inflections.
-    word = word.replace(/^([а-я]{4,}?)(?:иями|ями|ами|ого|ому|ыми|ими|ах|ях|ов|ам|ям|ом|ем|ой|ий|ая|ые|ие|ию|ия|[аеиоуыюя])$/, "$1");
-    terms.add(word.replace(/^([a-z]{4,}?)(?:ing|ed|s)$/, "$1"));
-  }
+  for (const token of tokens(text)) terms.add(token.toLowerCase());
   return terms;
+}
+
+// A single changed ending is weak evidence in prose, never in an identifier.
+// In particular, a longer word sharing the entire prefix is not an inflection.
+export function near(a: string, b: string): boolean {
+  if (a.length < 5 || a.length !== b.length || a[0] !== b[0] || a.at(-1) === b.at(-1)) return false;
+  return a.slice(0, -1) === b.slice(0, -1) && /^\p{L}{5,}$/u.test(a) && /\p{L}$/u.test(b);
 }
 
 interface Context {
@@ -29,14 +43,22 @@ interface Context {
 
 function rank(skills: readonly Skill[], query: string, limit: number, context?: Context): Skill[] {
   if (!(limit >= 1)) return [];
-  const requested = query.trim().toLowerCase().replace(/^skill:\/\//, "");
+  const raw = query.trim().replace(/^skill:\/\//i, "");
+  const requested = raw.toLowerCase();
   const qualified = !/\s/.test(requested) && (requested.includes(":") || /^skill:\/\//i.test(query.trim()));
   const weights = new Map<string, number>();
   const project = context?.project.trim() ?? "";
   for (const word of words(project)) weights.set(word, 1);
   // The folder name is more specific than the rest of the stack.
   for (const word of words(project.split(/\s/, 1)[0])) weights.set(word, 3);
-  for (const word of words(requested)) weights.set(word, (weights.get(word) ?? 0) + 5);
+  const terms = new Map<string, boolean>();
+  // Short lowercase words in prose are weak evidence on their own. Retain
+  // title, standalone and project hits, and case or punctuation cues like Go.
+  for (const token of tokens(raw)) {
+    const word = token.toLowerCase();
+    terms.set(word, terms.get(word) || !/^\p{Ll}{2,3}$/u.test(token));
+  }
+  for (const word of terms.keys()) weights.set(word, (weights.get(word) ?? 0) + 5);
 
   const matches = new Map<string, { skill: Skill; tier: number; score: number }>();
   for (const skill of skills) {
@@ -55,7 +77,16 @@ function rank(skills: readonly Skill[], query: string, limit: number, context?: 
       const description = words(skill.description);
       for (const [word, weight] of weights) {
         if (name.has(word)) score += 2 * weight;
+        else if (weight === 5 && terms.size > 1 && !terms.get(word)) continue;
         else if (description.has(word)) score += weight;
+        else if (weight === 5 && word.length >= 5) {
+          for (const other of description) {
+            if (near(word, other)) {
+              score += weight / 2;
+              break;
+            }
+          }
+        }
       }
     }
     // Leave unused slots empty rather than promote arbitrary catalogue entries.

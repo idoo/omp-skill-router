@@ -32,6 +32,46 @@ test('new topic gets one hint in the tail; steering, repeats and retries keep th
   expect(r.names).toEqual(['conventions', 'docker-compose']);
 });
 
+for (const [language, continuation, request, target] of [
+  ['Swedish', 'Fortsätt gärna där du slutade', 'Fortsätt med Docker Compose', 'docker-compose'],
+  ['Spanish', 'Sigue con lo anterior', 'Ahora usa skill://recover-backup', 'recover-backup'],
+  ['German', 'Mach bitte weiter', 'Weiter mit Docker Compose', 'docker-compose'],
+  ['English', 'Carry on from where you left off', 'Next use skill://recover-backup', 'recover-backup'],
+  ['Russian', 'Давай дальше, как и договорились', 'Теперь настрой Docker Compose', 'docker-compose'],
+  ['Japanese', 'そのまま続けてください', '次は skill://recover-backup を使ってください', 'recover-backup'],
+] as const) {
+  test(`${language} topic switches survive an unmatched continuation and compaction`, () => {
+    const r = new Routing(2, ['conventions']);
+    const turn = (q: string) => r.prepare(prompt, skills, cwd, q, null);
+    turn('SwiftUI layout');
+    expect(turn(request).hints).toEqual([target]);
+    expect(turn(continuation).hints).toEqual([]);
+    r.refresh('compaction');
+    turn('');
+    expect(r.names).toEqual(['conventions', target]);
+    r.refresh('manual');
+    turn(continuation);
+    expect(r.names).toEqual(['conventions', target]);
+  });
+}
+
+for (const [label, cue] of [
+  ['a single word from an unrelated description', 'Verify'],
+  ['a repeated technical term found only in a description', 'crates crates'],
+  ['an absent qualified reference with a matching local slug', 'skill://missing:docker-compose'],
+] as const) {
+  test(`${label} cannot displace the current task before compaction`, () => {
+    const r = new Routing(2, ['conventions']);
+    const turn = (q: string) => r.prepare(prompt, skills, cwd, q, null);
+    turn('SwiftUI layout');
+    expect(turn(cue).hints).toEqual([]);
+    expect(turn(cue).hints).toEqual([]);
+    r.refresh('compaction');
+    turn('');
+    expect(r.names).toEqual(['conventions', 'swiftui-layout']);
+  });
+}
+
 test('only recent eligible reads carry across one refresh without crowding out the new task', () => {
   const r = new Routing(3, ['conventions']);
   const turn = (q: string) => r.prepare(prompt, skills, cwd, q, null);

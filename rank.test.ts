@@ -65,3 +65,27 @@ test("natural queries match words and inflections, not substrings or boilerplate
   expect(search(skills, "city", -1)).toEqual([]);
   expect(shortlist(skills, "", "", 0, ["city"])).toEqual([]);
 });
+
+test("short identifiers stay distinct in mixed-script queries and project hints", () => {
+  const skills = [
+    { name: "compiler", description: "Go" },
+    { name: "search-engine", description: "Google" },
+    { name: "managed", description: "C#" },
+    { name: "native", description: "C++" },
+  ];
+  expect(search(skills, "部署Go服务", 5)).toEqual([skills[0]]);
+  expect(search(skills, "تصحيح C#", 5)).toEqual([skills[2]]);
+  expect(shortlist(skills, "c++", "", 5, [])).toEqual(["native"]);
+  expect(search(skills, "go", 5)).toEqual([skills[0]]);
+});
+
+test("a changed final letter in prose counts less than an exact word, not a title or version", () => {
+  const skills = [
+    { name: "area", description: "карту" },
+    { name: "region", description: "карты" },
+    { name: "карта-export", description: "tool12 SwiftUI" },
+  ];
+  expect(search(skills, "карта", 5)).toEqual([skills[2], skills[0], skills[1]]);
+  expect(search(skills, "карты", 5)).toEqual([skills[1], skills[0]]);
+  expect(search(skills, "tool13 Swift", 5)).toEqual([]);
+});

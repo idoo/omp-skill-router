@@ -1,25 +1,12 @@
-import { words, type Skill } from "./rank.ts";
-
-// A command without a subject should neither trigger a hint nor replace the
-// last task. Normalize the stop list just like the query (including inflections).
-const chatter = words(`
-  yes yeah ok okay thanks sure fine done now then again more next also just still all everything
-  go on ahead continue proceed keep going let us that these those them you we should could would
-  do make try run start finish fix fixing check review verify improve update change add adding
-  create implement write need want new better work working build test testing debug issue bug
-  error problem code file project app apps application tool task feature user
-  да нет ок окей ага хорошо спасибо давай давайте дальше еще раз теперь потом снова так же
-  все это то тут там вот ну надо нужно можно просто только да и не ты мы уже что-нибудь
-  продолжи продолжай продолжить продолжим делай сделай сделаем сделать доделай почини починить
-  исправь исправить поправь проверь проверить проверка посмотри прогони запусти попробуй
-  добавь обнови измени улучши новый лучше работа работает код файл проект приложение апка
-  ошибка проблема баг тест сборка задача скил скиллы
-`);
+import { near, words, type Skill } from "./rank.ts";
 
 function intent(query: string) {
   const named = new Set<string>();
   // Don't leak a namespace or a missing/hidden reference into fuzzy matching.
-  const terms = words(query.toLowerCase().replace(/(?:skill:\/\/)?[\p{L}\p{N}_-]+(?:[.:][\p{L}\p{N}_-]+)*/gu, token => {
+  const short = new Set<string>();
+  const terms = words(query.replace(/(?:skill:\/\/)?[\p{L}\p{N}_-]+(?:[.:][\p{L}\p{N}_-]+)*/giu, token => {
+    if (/^\p{Ll}{2,3}$/u.test(token)) short.add(token);
+    token = token.toLowerCase();
     if (token.includes(":")) {
       named.add(token.replace(/^skill:\/\//, ""));
       return " ";
@@ -28,17 +15,14 @@ function intent(query: string) {
     if (/[\p{L}\p{N}][_-][\p{L}\p{N}]/u.test(token)) named.add(token);
     return token;
   }));
-  for (const word of terms) if (chatter.has(word)) terms.delete(word);
+  // Two short function words are not independent evidence. Keep identifiers
+  // such as Go, SQL, C++ and exact names, even in otherwise short requests.
+  if (terms.size > 1) for (const word of short) terms.delete(word);
   return { named, terms };
 }
 
-export function meaningful(query: string): boolean {
-  const { named, terms } = intent(query);
-  return named.size > 0 || terms.size > 0;
-}
-
 export function suggestions(visible: readonly Skill[], query: string): string[] {
-  const { named, terms } = intent(query);
+  const { named, terms } = intent(query.normalize("NFKC"));
   if (!named.size && !terms.size) return [];
   named.add(query.trim().toLowerCase());
 
@@ -52,13 +36,25 @@ export function suggestions(visible: readonly Skill[], query: string): string[] 
     const exact = named.has(name.toLowerCase());
     if (exact) scores.set(name, Infinity);
     if (!terms.size) continue;
+    const used = new Set<string>();
     const title = words(name.slice(name.lastIndexOf(":") + 1));
     const summary = words(description);
     const hits: string[] = [];
     let titles = 0;
     for (const term of terms) {
-      if (title.has(term)) titles++;
-      else if (!summary.has(term)) continue;
+      if (title.has(term)) {
+        titles++;
+      } else if (!summary.has(term)) {
+        // A shared ending variant is supporting evidence, never a trigger
+        // by itself. Don't count two variants of the same word twice.
+        if (terms.size < 2 || term.length < 5) continue;
+        let variant: string | undefined;
+        for (const word of summary) {
+          if (near(term, word)) { variant = word; break; }
+        }
+        if (!variant || used.has(variant) || terms.has(variant)) continue;
+        used.add(variant);
+      }
       hits.push(term);
       frequency.set(term, (frequency.get(term) ?? 0) + 1);
     }
