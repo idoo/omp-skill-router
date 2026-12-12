@@ -11,7 +11,7 @@ const noise = new Set((
   "для или как мне найти нужен по пожалуйста покажи про скилл скиллы что это"
 ).split(" "));
 
-function words(text: string): Set<string> {
+export function words(text: string): Set<string> {
   const terms = new Set<string>();
   for (let word of text.normalize("NFKC").toLowerCase().replaceAll("ё", "е").match(/[\p{L}\p{N}]+(?:\+\+|#)?/gu) ?? []) {
     if (word.length < 2 || noise.has(word) || /^\d+$/.test(word)) continue;

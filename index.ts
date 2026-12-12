@@ -1,9 +1,8 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { ExtensionAPI, ExtensionContext } from '@oh-my-pi/pi-coding-agent';
-import { projectSignals } from './project.ts';
+import { Routing } from './routing.ts';
 import { search, type Skill } from './rank.ts';
-import { projectCatalog } from './catalog.ts';
 import { lastReport, runReview, settings } from './schedule.ts';
 import { ServerBusy } from './review.ts';
 
@@ -15,33 +14,42 @@ function matches(skills: readonly Skill[], query: string) {
 export default function skillRouter(pi: ExtensionAPI) {
   const dir = join(process.env.PI_CODING_AGENT_DIR || join(homedir(), '.omp', 'agent'), 'skill-router');
   const { limit, pins, endpoint } = settings(dir);
-  let names: string[] | undefined;
-  let firstQuery: string | undefined;
-  let cwd: string | undefined;
-  let project = '';
+  let routing = new Routing(limit, pins);
   let active: AbortController | undefined;
 
   function reset() {
     active?.abort();
-    firstQuery = cwd = names = undefined;
+    routing = new Routing(limit, pins);
   }
   pi.on('session_switch', reset);
   pi.on('session_clear', reset);
+  pi.on('session_branch', reset);
+  pi.on('session_tree', reset);
+  pi.on('session_compact', () => routing.refresh('compaction'));
+  pi.on('auto_compaction_end', event => {
+    if (!event.aborted && !event.skipped && !event.errorMessage && event.action === 'shake') {
+      routing.refresh('compaction');
+    }
+  });
+  pi.on('tool_result', event => {
+    if (event.isError || (event.toolName !== 'read' && event.toolName !== 'write')) return;
+    if (typeof event.input.path === 'string') routing.observe(event.input.path);
+  });
   pi.on('before_agent_start', (event, ctx) => {
     if (event.reason === 'revive') return;
     active?.abort();
-    if (cwd !== ctx.cwd) {
-      cwd = ctx.cwd;
-      project = projectSignals(cwd);
-      firstQuery = undefined;
-    }
-    // Keep the prefix stable on follow-ups. A new task can still search all skills.
-    firstQuery ??= event.prompt.slice(0, 4096);
-    const result = projectCatalog(event.systemPrompt, ctx.skills, project, firstQuery, limit, pins);
-    names = result.names;
-    if (result.systemPrompt.some((part, i) => part !== event.systemPrompt[i])) {
-      return { systemPrompt: result.systemPrompt };
-    }
+    const { systemPrompt, hints } = routing.prepare(event.systemPrompt, ctx.skills, ctx.cwd,
+      event.prompt, ctx.sessionManager.getLeafId(), ctx.model?.contextWindow ?? undefined);
+    const changed = systemPrompt.some((part, i) => part !== event.systemPrompt[i]);
+    if (!changed && !hints.length) return;
+    return {
+      ...(changed ? { systemPrompt } : {}),
+      ...(hints.length ? { message: {
+        customType: 'skill-router',
+        display: false,
+        content: `Other matching skills for this request (read if relevant): ${hints.map(n => `skill://${n}`).join(', ')}`,
+      } } : {}),
+    };
   });
 
   pi.registerTool({
@@ -80,9 +88,14 @@ export default function skillRouter(pi: ExtensionAPI) {
   }
 
   pi.registerCommand('skill-router', {
-    description: 'Show shortlisted skills, find <topic>, review duplicates, or show the last report',
+    description: 'Show active skills, find <topic>, refresh on next prompt, review duplicates, or show report',
     handler: async (args, ctx) => {
       const arg = args.trim();
+      if (arg === 'refresh') {
+        routing.refresh('manual');
+        ctx.ui.notify('The next prompt will rebuild the skill list.', 'info');
+        return;
+      }
       if (arg === 'review') {
         if (!endpoint) ctx.ui.notify(`Set endpoint in ${join(dir, 'config.json')} and restart omp.`, 'warning');
         else if (active) ctx.ui.notify('Review in progress.', 'info');
@@ -96,8 +109,9 @@ export default function skillRouter(pi: ExtensionAPI) {
         return;
       }
       if (arg) return ctx.ui.notify(matches(ctx.skills, arg.replace(/^find\s+/, '')), 'info');
-      if (!names) return ctx.ui.notify(`Up to ${limit} skills on first prompt · /skill-router find <topic>`, 'info');
-      ctx.ui.notify(`Shortlist ${names.length}/${ctx.skills.length} · /skill-router find <topic>\n${names.join(', ')}`, 'info');
+      const { names, reason } = routing;
+      if (!names) return ctx.ui.notify(`Up to ${limit} skills on next prompt · /skill-router find <topic>`, 'info');
+      ctx.ui.notify(`Shortlist ${names.length}/${ctx.skills.length} · ${reason} · /skill-router refresh\n${names.join(', ')}`, 'info');
     },
   });
 }

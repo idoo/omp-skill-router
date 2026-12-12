@@ -26,6 +26,15 @@ const sources: Record<string, string> = {
   '.rs': 'rust', '.go': 'go golang', '.py': 'python', '.rb': 'ruby', '.php': 'php',
   '.c': 'c', '.cpp': 'cpp', '.sh': 'shell', '.sql': 'sql', '.lua': 'lua',
 };
+
+// Only known stack vocabulary can influence ranking, not arbitrary filenames.
+export function fileSignals(path: string): string | undefined {
+  if (path.includes('://')) return;
+  const name = basename(path).split(':', 1)[0].toLowerCase();
+  if (Object.hasOwn(markers, name)) return markers[name];
+  const ext = extname(name);
+  return sources[ext] ?? projects[ext];
+}
 const dependencies: Record<string, string> = {
   typescript: 'typescript', react: 'react', 'react-dom': 'react web', next: 'next nextjs react web',
   vue: 'vue web', nuxt: 'nuxt vue web', '@angular/core': 'angular web', svelte: 'svelte web',
