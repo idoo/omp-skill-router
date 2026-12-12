@@ -89,3 +89,25 @@ test("a changed final letter in prose counts less than an exact word, not a titl
   expect(search(skills, "libri", 5)).toEqual([skills[1], skills[0]]);
   expect(search(skills, "tool13 Swift", 5)).toEqual([]);
 });
+
+test('recent reads break ties only among relevant candidates, not inactive or unrelated skills', () => {
+  const skills = ['alpha', 'beta', 'gamma', 'delta'].map(name =>
+    ({ name, description: name === 'delta' ? 'Other' : 'Compression' }));
+  const usage = new Map([
+    ['alpha', { count: 100, state: 'archive' }],
+    ['beta', { count: 3, state: 'active' }],
+    ['delta', { count: 2000, state: 'active' }],
+  ]);
+  expect(shortlist(skills, '', 'compression', 4, [], { usage })).toEqual(['beta', 'alpha', 'gamma']);
+  expect(shortlist(skills, '', 'compression', 2, [], { usage, duplicates: [['alpha', 'beta']] })).toEqual(['beta', 'gamma']);
+  expect(shortlist(skills, '', '', 2, ['beta', 'alpha'], { duplicates: [['alpha', 'beta']] })).toEqual(['beta', 'alpha']);
+});
+
+test('similarity needs separation and cannot hijack a qualified search', () => {
+  const skills = ['alpha', 'beta', 'gamma'].map(name => ({ name, description: '' }));
+  const semantic = new Map(skills.map(skill => [skill.name, 0.84]));
+  expect(search(skills, 'unrelated', 5, { semantic })).toEqual([]);
+  semantic.set('gamma', 0.94);
+  expect(search(skills, 'unrelated', 5, { semantic })).toEqual([skills[2]]);
+  expect(search(skills, 'skill://alpha', 5, { semantic })).toEqual([skills[0]]);
+});

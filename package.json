@@ -1,11 +1,11 @@
 {
   "name": "omp-skill-router",
-  "version": "1.1.2",
+  "version": "1.2.0",
   "description": "Project-aware skill selection, on-demand search and optional local duplicate review for Oh My Pi",
   "type": "module",
   "repository": "github:idoo/omp-skill-router",
   "omp": { "extensions": ["./index.ts"] },
-  "files": ["*.ts", "!*.test.ts"],
+  "files": ["*.ts", "*.mjs", "!*.test.ts"],
   "scripts": {
     "check": "tsc --noEmit",
     "test": "bun test"

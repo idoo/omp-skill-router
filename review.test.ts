@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { review } from "./review.ts";
+import { review, ReviewHistory } from "./review.ts";
 
 const signal = new AbortController().signal;
 const variants = Array.from({ length: 13 }, (_, i) => ({
@@ -135,4 +135,47 @@ test("a busy llama.cpp slot never receives a completion", async () => {
     await expect(review(two, url, "fixture", signal, true)).rejects.toThrow("busy");
   });
   expect(paths).toEqual(["/slots"]);
+});
+
+test("semantic candidates include disjoint descriptions once and ignore absent or identical endpoints", async () => {
+  const skills = [
+    { name: "books", description: "Repair missing index" },
+    { name: "catalog", description: "Restore lost entries" },
+    { name: "other", description: "private-topic" },
+  ];
+  await withModel(async req => {
+    const request = await req.text();
+    expect(request).not.toContain("private-topic");
+    return answer('{"duplicates":[1]}');
+  }, async url => {
+    const result = await review(skills, url, "fixture", signal, false, undefined, [
+      ["books", "catalog"], ["catalog", "books"], ["other", "other"], ["absent", "other"],
+    ]);
+    expect(result).toEqual({ compared: 1, pairs: [["books", "catalog"]] });
+  });
+});
+
+test("at capacity the cursor reaches unseen tail pairs before evicted head pairs", async () => {
+  const skills = Array.from({ length: 92 }, (_, i) => ({ name: `entry-${i}`, description: "Book repair" }));
+  const initial = new ReviewHistory(skills);
+  const keys = skills.flatMap((a, i) => skills.slice(i + 1).map(b => initial.key(a.name, b.name))).sort();
+  const history = new ReviewHistory(skills, {
+    rows: keys.slice(64, 4160).map(key => [key, 1, false]), partial: 0,
+  });
+  const seen: string[] = [];
+  await withModel(async req => {
+    const request = JSON.parse(await req.text());
+    for (const { a, b } of JSON.parse(request.messages[1].content)) seen.push(history.key(a.name, b.name));
+    return answer('{"duplicates":[]}');
+  }, async url => {
+    const result = await review(skills, url, "fixture", signal, false, history);
+    expect(seen.slice(0, 26)).toEqual(keys.slice(4160));
+    expect(result.compared).toBe(4096);
+  });
+});
+
+test("slot parsing failures do not expose model output", async () => {
+  await withModel(() => new Response("private-slot-details"), async url => {
+    await expect(review(two, url, "fixture", signal, true)).rejects.toThrow(/^Invalid local model slot response$/);
+  });
 });

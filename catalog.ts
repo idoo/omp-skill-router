@@ -1,4 +1,4 @@
-import { shortlist, type Skill } from './rank.ts';
+import { shortlist, type Skill, type Evidence } from './rank.ts';
 
 function readRows(body: string, available: Map<string, Skill>) {
   const rows = new Map<string, string>();
@@ -14,7 +14,8 @@ function readRows(body: string, available: Map<string, Skill>) {
 // Only narrow the rows omp actually included. In particular, never synthesize
 // entries from a manual skill, another extension's exclusions or a disabled list.
 export function projectCatalog(prompt: string[], skills: readonly Skill[], project: string,
-  query: string | ((visible: readonly Skill[]) => string), limit: number, pins: readonly string[], contextWindow?: number) {
+  query: string | ((visible: readonly Skill[]) => string), limit: number, pins: readonly string[], contextWindow?: number,
+  evidence?: Evidence) {
   const visible: Skill[] = [];
   const rows = new Map<string, string>();
   const blocks: { part: number; start: number; end: number; names: string[] }[] = [];
@@ -42,24 +43,37 @@ export function projectCatalog(prompt: string[], skills: readonly Skill[], proje
 
   const task = typeof query === 'string' ? query : query(visible);
   let budget = contextWindow === undefined ? 14_000 : Math.max(1500, Math.min(14_000, Math.floor(contextWindow * 0.1)));
+  const reasons = evidence?.reasons;
   const small = visible.length <= limit;
   if (!small || length > budget) {
     // shortlist ranks pins first. Look past oversized matches to fill their slots.
-    const order = shortlist(visible, project, task, visible.length, pins);
+    const order = shortlist(visible, project, task, visible.length, pins, evidence);
     const keep = new Set<string>();
     function fit(name: string) {
       const cost = rows.get(name)!.length;
-      if (cost > budget || keep.has(name)) return;
+      if (keep.has(name)) return;
+      if (cost > budget) {
+        reasons?.set(name, `${reasons.get(name) || 'eligible'}; length budget (${cost} > ${budget})`);
+        return;
+      }
       keep.add(name);
       budget -= cost;
     }
     for (const name of order) {
-      if (keep.size >= limit) break;
+      if (keep.size >= limit) {
+        reasons?.set(name, `${reasons.get(name)}; count limit ${limit}`);
+        continue;
+      }
       fit(name);
     }
     // Small catalogs need no relevance threshold, even if one row was too long.
     if (small) for (const name of rows.keys()) fit(name);
     for (const name of rows.keys()) if (!keep.has(name)) rows.delete(name);
+  }
+  if (reasons) {
+    for (const [name, row] of rows) {
+      reasons.set(name, `${reasons.get(name) || 'small catalog'}; ${row.length} characters`);
+    }
   }
 
   const systemPrompt = prompt.slice();

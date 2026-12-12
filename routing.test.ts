@@ -3,6 +3,7 @@ import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { Routing } from './routing.ts';
+import { Workflow } from './workflow.ts';
 
 const skills = [
   { name: 'conventions', description: 'Repository rules' },
@@ -94,12 +95,12 @@ test('file signals matter at refresh but never cross projects', () => {
   try {
     mkdirSync(join(dir, '.git'));
     r.prepare(prompt, skills, cwd, 'Docker Compose', 'x');
-    r.observe('src/main.rs:22-36');
+    const active = new Workflow();
+    active.observe({ toolName: 'read', input: { path: 'src/main.rs:22-36' }, content: [], isError: false });
     r.refresh('compaction');
-    r.prepare(prompt, skills, cwd, 'continue', 'y');
+    r.prepare(prompt, skills, cwd, 'continue', 'y', undefined, {}, active.snapshot());
     expect(r.names).toEqual(['conventions', 'docker-compose', 'rust-testing']);
     r.observe('skill://recover-backup');
-    r.observe('src/main.rs');
     r.prepare(prompt, skills, dir, 'go on', 'z');
     expect(r.names).toEqual(['conventions']);
   } finally { rmSync(dir, { recursive: true }); }
@@ -137,4 +138,43 @@ test('follow-up hints have a cumulative budget that resets on compaction', () =>
   r.refresh('compaction');
   turn('continue', 15);
   expect(turn('skill://dialect-0', 16)).toEqual(['dialect-0']);
+});
+
+test('semantic matches persist through compaction without perturbing the session prefix', () => {
+  const r = new Routing(2, ['conventions']);
+  const semantic = new Map(skills.map(s => [s.name, s.name === 'recover-backup' ? 0.89 : 0.77]));
+  const first = r.prepare(prompt, skills, cwd, 'SwiftUI layout', '1');
+  const next = r.prepare(prompt, skills, cwd, 'Recuperar los datos perdidos', '2', undefined, { semantic });
+  expect(next.hints).toEqual(['recover-backup']);
+  expect(first.systemPrompt).toEqual(next.systemPrompt);
+  const weak = new Map(skills.map(s => [s.name, s.name === 'rust-testing' ? 0.79 : 0.73]));
+  const reply = r.prepare(prompt, skills, cwd, 'Please carry on', 'next', undefined, { semantic: weak });
+  expect(reply.hints).toEqual([]);
+  expect(r.prepare(prompt, skills, cwd, 'そのまま続けてください', 'last', undefined, { semantic: weak }).hints).toEqual([]);
+  r.refresh('compaction');
+  r.prepare(prompt, skills, cwd, 'carry on', '3');
+  expect(r.names).toEqual(['conventions', 'recover-backup']);
+  expect(r.explain('recover-backup', skills)).toContain('selected · E5');
+  expect(r.explain('absent', skills)).toContain('not in the host');
+  expect(r.explain('manual-only', skills)).toContain('manual only');
+  expect(r.explain('rust-testing', skills)).toContain('no qualifying match');
+});
+
+test('task and tool signals share the hint budget and never repeat', () => {
+  const r = new Routing(1, ['conventions']);
+  r.prepare(prompt, skills, cwd, 'first', '1');
+  expect(r.prepare(prompt, skills, cwd, 'Docker Compose', '2').hints).toEqual(['docker-compose']);
+  expect(r.workflowHints('docker compose')).toEqual([]);
+  expect(r.workflowHints('rust cargo test testing failure debugging')).toEqual(['rust-testing']);
+  expect(r.explain('rust-testing', skills)).toContain('hinted: workflow');
+  expect(r.prepare(prompt, skills, cwd, 'rust-testing', '3').hints).toEqual([]);
+});
+
+test('explain distinguishes a count limit from an oversized row', () => {
+  const r = new Routing(1, ['conventions']);
+  r.prepare(prompt, skills, cwd, 'rust testing', '1');
+  expect(r.explain('rust-testing', skills)).toContain('count limit 1');
+  const capped = new Routing(2, ['conventions']);
+  capped.prepare(prompt.map(s => s.replace('Verify Rust', 'x'.repeat(1600))), skills, cwd, 'rust testing', '2', 8192);
+  expect(capped.explain('rust-testing', skills)).toContain('length budget');
 });

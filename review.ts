@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { isIPv4 } from "node:net";
 import type { Skill } from "./rank.ts";
 
@@ -8,6 +9,95 @@ export interface Review {
 
 const batchSize = 8;
 const maxPairs = 64;
+const maxDecisions = 4096;
+type Decision = [key: string, score: number, duplicate: boolean];
+interface Checkpoint { rows: Decision[]; partial: number }
+interface Candidate { a: Skill; b: Skill; key: string; score: number; priority: number }
+
+// Only keyed verdicts survive a run. Reversing the catalog must not invalidate
+// a comparison, but even a change past the model's description limit must.
+export class ReviewHistory {
+  private readonly ids = new Map<string, string>();
+  private readonly names = new Map<string, { name: string; index: number }>();
+  private readonly decisions = new Map<string, { row: Decision; order: number }>();
+  private order = 2;
+  private cursor?: Decision;
+  private partial: number;
+  readonly invalidated: boolean;
+
+  constructor(skills: readonly Skill[], previous?: Checkpoint, private save?: (state: Checkpoint) => void) {
+    for (const { name, description } of skills) {
+      const id = createHash("sha256").update(JSON.stringify([name, description])).digest("base64url").slice(0, 22);
+      this.ids.set(name, id);
+      this.names.set(id, { name, index: this.names.size });
+    }
+    const rows = previous?.rows ?? [];
+    for (const row of rows) {
+      const [a, b] = row[0].split(".");
+      if (this.names.has(a) && this.names.has(b)) this.remember(row);
+    }
+    this.invalidated = this.decisions.size !== rows.length;
+    this.partial = this.invalidated ? 0 : previous?.partial ?? 0;
+    if (this.invalidated) this.flush();
+  }
+
+  key(a: string, b: string) {
+    const left = this.ids.get(a)!;
+    const right = this.ids.get(b)!;
+    return left < right ? `${left}.${right}` : `${right}.${left}`;
+  }
+
+  priority(key: string, score: number) {
+    const known = this.decisions.get(key);
+    if (known) return known.order;
+    // At capacity, evicted high-scoring pairs look new again. Continue past
+    // the last completed score/key before wrapping back to the head.
+    if (this.decisions.size === maxDecisions && this.cursor) {
+      const [last, cutoff] = this.cursor;
+      if (score > cutoff || (score === cutoff && key <= last)) return 1;
+    }
+    return 0;
+  }
+
+  private remember(row: Decision) {
+    this.decisions.delete(row[0]);
+    if (this.decisions.size === maxDecisions) this.decisions.delete(this.decisions.keys().next().value!);
+    this.decisions.set(row[0], { row, order: this.order++ });
+    this.cursor = row;
+  }
+
+  private flush() {
+    this.save?.({ rows: Array.from(this.decisions.values(), entry => entry.row), partial: this.partial });
+  }
+
+  remaining(candidates: number) {
+    // On a refresh of already-known pairs, a server with one free batch
+    // per attempt must still be able to finish the original bounded pass.
+    return Math.max(0, Math.min(maxPairs, candidates) - this.partial);
+  }
+
+  complete(selected: Candidate[], offset: number, count: number, duplicates: number[]) {
+    for (let i = offset; i < offset + count; i++) {
+      const { key, score } = selected[i];
+      this.remember([key, score, duplicates.includes(i + 1)]);
+    }
+    this.partial = offset + count === selected.length ? 0 : this.partial + count;
+    this.flush();
+  }
+
+  report(): Review {
+    const pairs: Review["pairs"] = [];
+    for (const { row: [key, , duplicate] } of this.decisions.values()) {
+      if (!duplicate) continue;
+      const [a, b] = key.split(".");
+      const left = this.names.get(a)!;
+      const right = this.names.get(b)!;
+      pairs.push(left.index < right.index ? [left.name, right.name] : [right.name, left.name]);
+    }
+    return { pairs, compared: this.decisions.size };
+  }
+}
+
 const boilerplate = new Set("a an the and or of to in on for with when use this skill how is it user asks".split(" "));
 
 function terms(text: string) {
@@ -15,7 +105,18 @@ function terms(text: string) {
   return new Set(words.filter(word => !boilerplate.has(word)));
 }
 
-function candidates(skills: readonly Skill[]) {
+function candidates(skills: readonly Skill[], history: ReviewHistory, neighbors?: readonly [string, string][]) {
+  const semantic = new Set<number>();
+  if (neighbors?.length) {
+    const indices = new Map(skills.map((skill, i) => [skill.name, i]));
+    for (const [a, b] of neighbors) {
+      const i = indices.get(a);
+      const j = indices.get(b);
+      if (i !== undefined && j !== undefined && i !== j) {
+        semantic.add(Math.min(i, j) * skills.length + Math.max(i, j));
+      }
+    }
+  }
   const weights = new Map<string, number>();
   const docs = skills.map(({ name, description }) => {
     const title = terms(name);
@@ -45,19 +146,32 @@ function candidates(skills: readonly Skill[]) {
   }
 
   const vectors = docs.map(d => ({ title: vector(d.title), summary: vector(d.summary), all: vector(d.all) }));
-  const best: { score: number; a: Skill; b: Skill }[] = [];
+  const best: Candidate[] = [];
+  function compare(x: Candidate, y: Candidate) {
+    return x.priority - y.priority || y.score - x.score || (x.key < y.key ? -1 : x.key > y.key ? 1 : 0);
+  }
   for (let i = 0; i < vectors.length; i++) {
     const a = vectors[i];
     for (let j = i + 1; j < vectors.length; j++) {
       const b = vectors[j];
-      const score = Math.max(similarity(a.all, b.all), similarity(a.summary, b.summary),
+      if (skills[i].name === skills[j].name) continue;
+      const score = semantic.has(i * skills.length + j) ? 1 : Math.max(similarity(a.all, b.all), similarity(a.summary, b.summary),
         0.8 * similarity(a.title, b.title));
-      if (score < 0.5 || (best.length === maxPairs && score <= best[maxPairs - 1].score)) continue;
-      best.push({ score, a: skills[i], b: skills[j] });
-      best.sort((x, y) => y.score - x.score);
+      if (score < 0.5) continue;
+      const key = history.key(skills[i].name, skills[j].name);
+      const candidate = { score, key, priority: history.priority(key, score), a: skills[i], b: skills[j] };
+      if (best.length === maxPairs && compare(candidate, best[maxPairs - 1]) >= 0) continue;
+      best.push(candidate);
+      best.sort(compare);
       if (best.length > maxPairs) best.pop();
     }
   }
+  // Finish new work before spending a later refresh on the oldest verdicts.
+  if (!best.length) return best;
+  if (best[0].priority < 2) {
+    const firstRepeat = best.findIndex(pair => pair.priority >= 2);
+    best.length = Math.min(firstRepeat < 0 ? best.length : firstRepeat, history.remaining(maxPairs));
+  } else best.length = history.remaining(best.length);
   return best;
 }
 
@@ -134,17 +248,20 @@ async function request(url: URL, signal: AbortSignal, body?: string): Promise<st
 
 export class ServerBusy extends Error {}
 
-export async function review(skills: readonly Skill[], baseUrl: string, model: string, signal: AbortSignal, checkSlots = false): Promise<Review> {
+export async function review(skills: readonly Skill[], baseUrl: string, model: string, signal: AbortSignal,
+  checkSlots = false, history?: ReviewHistory, neighbors?: readonly [string, string][]): Promise<Review> {
   signal.throwIfAborted();
   const url = endpoint(baseUrl);
   if (!model.trim()) throw new Error("Review requires a model name");
-  const selected = candidates(skills);
-  const pairs: Review["pairs"] = [];
+  history ??= new ReviewHistory(skills);
+  const selected = candidates(skills, history, neighbors);
   for (let offset = 0; offset < selected.length; offset += batchSize) {
     signal.throwIfAborted();
     if (checkSlots) {
       // llama.cpp exposes this outside the OpenAI API. Don't queue behind interactive work.
-      const slots = JSON.parse(await request(new URL("/slots", url), signal));
+      const text = await request(new URL("/slots", url), signal);
+      let slots;
+      try { slots = JSON.parse(text); } catch { throw new Error("Invalid local model slot response"); }
       if (!Array.isArray(slots) || !slots.some(slot => slot?.is_processing === false)) {
         throw new ServerBusy("Local model busy; review deferred");
       }
@@ -157,10 +274,7 @@ export async function review(skills: readonly Skill[], baseUrl: string, model: s
       chat_template_kwargs: { enable_thinking: false }, response_format: { type: "json_object" },
       messages: [{ role: "system", content: instruction }, { role: "user", content: JSON.stringify(batch) }],
     }));
-    for (const id of duplicateIds(text, offset, batch.length)) {
-      const { a, b } = selected[id - 1];
-      pairs.push([a.name, b.name]);
-    }
+    history.complete(selected, offset, batch.length, duplicateIds(text, offset, batch.length));
   }
-  return { pairs, compared: selected.length };
+  return history.report();
 }
