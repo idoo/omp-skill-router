@@ -9,8 +9,8 @@ test("replies without topic evidence do not suggest skills in any language", () 
     { name: "go-modules", description: "Go modules on disk" },
   ];
   for (const query of [
-    "", "...", "дальше", "давай", "ещё", "продолжи", "ок", "почини", "сделай", "Проверь ещё!",
-    "Давай, продолжай", "проверь проект ещё раз", "OK", "yes", "continue", "go on", "fix it",
+    "", "...", "avanti", "dai", "ancora", "continua", "va bene", "correggi", "fallo", "Controlla ancora!",
+    "Dai, continua", "ricontrolla il progetto", "OK", "yes", "continue", "go on", "fix it",
     "please review the code and run tests", "build a new app", "fortsätt", "weiter", "続けて", "sigue",
   ]) {
     expect(suggestions(skills, query)).toEqual([]);
@@ -31,7 +31,7 @@ test("a topic switch needs no project hint, and a single title clue must be dist
     { name: "docker-images", description: "Containers" },
     { name: "container-registry", description: "Docker Compose registry" },
   ];
-  expect(suggestions(skills, "проверь SwiftUI")).toEqual(["swiftui-layout"]);
+  expect(suggestions(skills, "controlla SwiftUI")).toEqual(["swiftui-layout"]);
   expect(suggestions(skills, "Now use Docker Compose")).toEqual(["docker-compose", "container-registry"]);
   expect(suggestions(skills, "docker docker DOCKER")).toEqual([]);
   expect(suggestions(skills, "composers")).toEqual([]);
@@ -39,12 +39,12 @@ test("a topic switch needs no project hint, and a single title clue must be dist
 
 test("summary evidence needs independent clues, not repetition or catalog-wide boilerplate", () => {
   const skills = [
-    { name: "navigation", description: "Mobile development: загрузка карты района" },
-    { name: "payments", description: "Mobile development: банковские карты" },
-    { name: "profiles", description: "Mobile development: профиль" },
+    { name: "navigation", description: "Mobile development: caricamento delle carte stradali" },
+    { name: "payments", description: "Mobile development: carte bancarie" },
+    { name: "profiles", description: "Mobile development: profilo" },
   ];
-  expect(suggestions(skills, "Проверь загрузку карты")).toEqual(["navigation"]);
-  expect(suggestions(skills, "загрузка загрузку")).toEqual([]);
+  expect(suggestions(skills, "Verifica i caricamenti di carte")).toEqual(["navigation"]);
+  expect(suggestions(skills, "caricamento caricamenti")).toEqual([]);
   expect(suggestions(skills, "mobile development")).toEqual([]);
 });
 

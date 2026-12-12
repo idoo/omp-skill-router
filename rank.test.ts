@@ -54,12 +54,12 @@ test("an explicit qualified lookup finds hidden skills without returning namespa
 test("natural queries match words and inflections, not substrings or boilerplate", () => {
   const skills: Skill[] = [
     { name: "notices", description: "Use this skill for Google alerts" },
-    { name: "go-tools", description: "Проверка сборок" },
-    { name: "city", description: "Как обновить карту района" },
+    { name: "go-tools", description: "Build checks" },
+    { name: "city", description: "Come aggiornare la mappa del quartiere" },
   ];
   expect(search(skills, "How do I use Go?", 5)).toEqual([skills[1]]);
-  expect(search(skills, "Как обновить карты?", 5)).toEqual([skills[2]]);
-  expect(search(skills, "Покажи карту", 5)).toEqual([skills[2]]);
+  expect(search(skills, "Come aggiornare le mappe?", 5)).toEqual([skills[2]]);
+  expect(search(skills, "Mostra la mappa", 5)).toEqual([skills[2]]);
   expect(search(skills, "unrelated", 5)).toEqual([]);
   expect(search(skills, "   ", 5)).toEqual([]);
   expect(search(skills, "city", -1)).toEqual([]);
@@ -81,11 +81,11 @@ test("short identifiers stay distinct in mixed-script queries and project hints"
 
 test("a changed final letter in prose counts less than an exact word, not a title or version", () => {
   const skills = [
-    { name: "area", description: "карту" },
-    { name: "region", description: "карты" },
-    { name: "карта-export", description: "tool12 SwiftUI" },
+    { name: "area", description: "libra" },
+    { name: "region", description: "libri" },
+    { name: "libro-export", description: "tool12 SwiftUI" },
   ];
-  expect(search(skills, "карта", 5)).toEqual([skills[2], skills[0], skills[1]]);
-  expect(search(skills, "карты", 5)).toEqual([skills[1], skills[0]]);
+  expect(search(skills, "libro", 5)).toEqual([skills[2], skills[0], skills[1]]);
+  expect(search(skills, "libri", 5)).toEqual([skills[1], skills[0]]);
   expect(search(skills, "tool13 Swift", 5)).toEqual([]);
 });

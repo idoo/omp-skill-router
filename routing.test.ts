@@ -26,9 +26,9 @@ test('new topic gets one hint in the tail; steering, repeats and retries keep th
   expect(next.hints).toEqual(['docker-compose']);
   expect(turn('Deploy with Docker Compose', '2')).toEqual(next);
   expect(turn('Deploy with Docker Compose', '3').hints).toEqual([]);
-  expect(turn('продолжай', '4')).toEqual(first);
+  expect(turn('keep going', '4')).toEqual(first);
   r.refresh('compaction');
-  turn('дальше', '5');
+  turn('continue', '5');
   expect(r.names).toEqual(['conventions', 'docker-compose']);
 });
 
@@ -37,7 +37,7 @@ for (const [language, continuation, request, target] of [
   ['Spanish', 'Sigue con lo anterior', 'Ahora usa skill://recover-backup', 'recover-backup'],
   ['German', 'Mach bitte weiter', 'Weiter mit Docker Compose', 'docker-compose'],
   ['English', 'Carry on from where you left off', 'Next use skill://recover-backup', 'recover-backup'],
-  ['Russian', 'Давай дальше, как и договорились', 'Теперь настрой Docker Compose', 'docker-compose'],
+  ['French', 'Poursuis comme prévu', 'Configure maintenant Docker Compose', 'docker-compose'],
   ['Japanese', 'そのまま続けてください', '次は skill://recover-backup を使ってください', 'recover-backup'],
 ] as const) {
   test(`${language} topic switches survive an unmatched continuation and compaction`, () => {

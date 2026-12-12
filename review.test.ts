@@ -62,7 +62,7 @@ test("shared boilerplate alone needs no server, while similar names can cross la
     ];
     expect(await review(skills, url, "fixture", signal)).toEqual({ pairs: [], compared: 0 });
     expect(requests).toBe(0);
-    skills.push({ name: "book-index-repair", description: "Проверить оглавление книги" });
+    skills.push({ name: "book-index-repair", description: "Vérifier la table des matières du livre" });
     expect(await review(skills, url, "fixture", signal)).toEqual({ pairs: [], compared: 1 });
   });
   expect(requests).toBe(1);
