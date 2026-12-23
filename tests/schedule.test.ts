@@ -2,7 +2,7 @@ import { afterEach, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { lastReport, reviewDue, runReview, settings } from './schedule.ts';
+import { lastReport, reviewDue, runReview, settings } from '../src/schedule.ts';
 
 const endpoint = { baseUrl: 'http://localhost:1234/v1', model: 'test' };
 const dir = mkdtempSync(join(tmpdir(), 'skill-test-'));

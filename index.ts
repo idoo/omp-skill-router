@@ -1,14 +1,14 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { ExtensionAPI, ExtensionContext } from '@oh-my-pi/pi-coding-agent';
-import { Routing } from './routing.ts';
-import { search, words, type Evidence, type Skill } from './rank.ts';
-import { lastReport, reviewDue, runReview, settings } from './schedule.ts';
-import { ServerBusy } from './review.ts';
-import { Semantic } from './semantic.ts';
-import { Usage, lifecycle, type UsageSnapshot } from './usage.ts';
-import { CreationGuard, draftSkill } from './guard.ts';
-import { Workflow } from './workflow.ts';
+import { Routing } from './src/routing.ts';
+import { search, words, type Evidence, type Skill } from './src/rank.ts';
+import { lastReport, reviewDue, runReview, settings } from './src/schedule.ts';
+import { ServerBusy } from './src/review.ts';
+import { Semantic } from './src/semantic.ts';
+import { Usage, lifecycle, type UsageSnapshot } from './src/usage.ts';
+import { CreationGuard, draftSkill } from './src/guard.ts';
+import { Workflow } from './src/workflow.ts';
 
 function matches(skills: readonly Skill[], query: string, evidence: Evidence) {
   const hits = search(skills, query.trim(), 8, evidence);

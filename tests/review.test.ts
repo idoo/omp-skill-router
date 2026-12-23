@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { review, ReviewHistory } from "./review.ts";
+import { review, ReviewHistory } from "../src/review.ts";
 
 const signal = new AbortController().signal;
 const variants = Array.from({ length: 13 }, (_, i) => ({

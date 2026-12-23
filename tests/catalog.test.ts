@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { projectCatalog } from './catalog.ts';
+import { projectCatalog } from '../src/catalog.ts';
 
 const skills = [
   { name: 'fruit:pear', description: 'Orchard' },

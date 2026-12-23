@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { search, shortlist, type Skill } from "./rank.ts";
+import { search, shortlist, type Skill } from "../src/rank.ts";
 
 test("pins follow caller order, are exact, and never override an explicitly hidden skill", () => {
   const skills = [

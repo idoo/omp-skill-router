@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { Workflow } from './workflow.ts';
+import { Workflow } from '../src/workflow.ts';
 
 function result(toolName: string, input: Record<string, unknown>, text = '', isError = false) {
   return { toolName, input, isError, content: [{ type: 'text', text }] };

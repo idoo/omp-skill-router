@@ -2,8 +2,8 @@ import { expect, test } from 'bun:test';
 import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { Routing } from './routing.ts';
-import { Workflow } from './workflow.ts';
+import { Routing } from '../src/routing.ts';
+import { Workflow } from '../src/workflow.ts';
 
 const skills = [
   { name: 'conventions', description: 'Repository rules' },
@@ -15,7 +15,7 @@ const skills = [
   { name: 'absent', description: 'Other' },
 ];
 const prompt = ['<skills>\n' + skills.slice(0, -2).map(s => `- ${s.name}: ${s.description}\n`).join('') + '</skills>'];
-const cwd = import.meta.dir;
+const cwd = join(import.meta.dir, '..');
 
 test('new topic gets one hint in the tail; steering, repeats and retries keep the prefix', () => {
   const r = new Routing(2, ['conventions']);

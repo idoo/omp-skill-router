@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { suggestions } from "./followup.ts";
+import { suggestions } from "../src/followup.ts";
 
 test("replies without topic evidence do not suggest skills in any language", () => {
   const skills = [

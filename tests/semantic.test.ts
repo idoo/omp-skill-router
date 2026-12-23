@@ -2,8 +2,8 @@ import { expect, test } from 'bun:test';
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Semantic } from './semantic.ts';
-import { search } from './rank.ts';
+import { Semantic } from '../src/semantic.ts';
+import { search } from '../src/rank.ts';
 
 test('a missing offline model leaves lexical search intact and never initializes a cache', async () => {
   const root = mkdtempSync(join(tmpdir(), 'router-'));

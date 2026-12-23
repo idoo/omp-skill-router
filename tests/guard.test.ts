@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { CreationGuard, draftSkill } from './guard.ts';
+import { CreationGuard, draftSkill } from '../src/guard.ts';
 
 const draft = { name: 'fixing-search-indexes', description: 'Repair broken search indexes after migration' };
 const managed = Object.freeze({

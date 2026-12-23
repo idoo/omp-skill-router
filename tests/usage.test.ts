@@ -3,7 +3,7 @@ import { Database } from 'bun:sqlite';
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { lifecycle, Usage } from './usage.ts';
+import { lifecycle, Usage } from '../src/usage.ts';
 
 const day = 86_400_000;
 const start = Date.UTC(2025, 0, 1);
